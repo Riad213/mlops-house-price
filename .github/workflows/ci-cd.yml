@@ -1,0 +1,50 @@
+# Niveau 3 - Pipeline CI/CD
+# CI : à chaque push sur main -> build de l'image + push sur Docker Hub
+# CD : connexion SSH à la VM -> pull de la nouvelle image + redémarrage du conteneur
+#
+# Secrets à créer dans GitHub (Settings > Secrets and variables > Actions) :
+#   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN, VM_HOST, VM_USER, VM_PASSWORD
+# -> AUCUN secret n'apparaît en clair dans ce fichier.
+
+name: CI-CD
+
+on:
+  push:
+    branches: [main]
+
+env:
+  IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/house-price-api:latest
+
+jobs:
+  ci:
+    name: Build & push Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}
+
+  cd:
+    name: Deploy on VM
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          password: ${{ secrets.VM_PASSWORD }}
+          envs: IMAGE
+          script: |
+            docker pull $IMAGE
+            docker rm -f house-price-api || true
+            docker run -d --name house-price-api -p 8001:8000 --restart unless-stopped $IMAGE
